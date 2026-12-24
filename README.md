@@ -1,21 +1,40 @@
-# Hard Pass
+<h1 align="center">Hard Pass</h1>
 
-> A lean Agent Skill and zero-dependency diff checker that distinguishes a real `PASS` from a false green before you ship.
+<p align="center">
+  A lean Agent Skill and zero-dependency diff checker that distinguishes a real <code>PASS</code> from a false green before you ship.
+</p>
+
+<p align="center">
+  <a href="https://github.com/omdecku/hardpass/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/omdecku/hardpass/test.yml?style=flat-square&label=tests&color=2ea44f" alt="Tests status"></a>
+  <img src="https://img.shields.io/badge/python-3.9%2B%20stdlib-3776ab?style=flat-square" alt="Python 3.9+ stdlib">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555?style=flat-square" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#everyday-routing-optional">Everyday Routing</a> ·
+  <a href="#standalone-test-integrity-cli">Diff Checker</a> ·
+  <a href="#license">License</a>
+</p>
+
+---
 
 Hard Pass routes routine coding edits to your repository's own fast checks without adding always-on bloat, and loads a strict 4-step pre-release gate only when you explicitly ask for it. It pairs an on-demand cold adversarial review (plus a blind independent gap-reviewer pass) with a deterministic Python 3 stdlib script that flags weakened, skipped, or deleted tests directly in your `git diff`.
+
+- **Lean always-on router (`SKILL.md`).** Routes code, test, build/CI, and dependency edits to `Fast` or `Full` project-owned checks and refuses to call a zero-test `exit 0` a `PASS`.
+- **On-demand 4-step release gate (`references/final-check.md`).** Loaded only on explicit request (`"final check"`, `"ship check"`, `"hardpass"`): freeze scope & deterministic gates → 1 bounded Simplify pass → cold read-only adversarial review (+ blind independent gap-reviewer subagent) → shipped-artifact smoke & receipt.
+- **Zero-dependency test-integrity checker (`scripts/check_test_integrity.py`).** Python 3 stdlib CLI that flags deleted tests, `.skip`/`.only`/`@pytest.mark.xfail`, weakened or commented-out assertions, and loosened CI thresholds in unified git diffs.
+- **21-test self-verification suite (`scripts/test_check_test_integrity.py`).** Covers JS/TS, Python, Go, Rust, Playwright/Vitest/Jest configs, and real git repo smoke tests.
+
+> [!IMPORTANT]
+> `check_test_integrity.py` supports **no in-diff suppression comments** by design — an author or agent editing a diff cannot silence its own test-integrity gate. Findings are advisory signals (`exit 1`) for human review.
 
 ## Who this is for
 
 - Developers using AI coding agents (Claude Code, Codex, Antigravity, OpenCode, Cursor, Gemini CLI) who want reliable verification without burning context or quota on every edit.
-- Solo builders and small teams shipping fast who want one repeatable pre-release gate instead of a zoo of overlapping review packs.
-- Engineers who have been burned by green CI runs that silently skipped tests, weakened assertions, or missed recovery paths.
-
-## What you get
-
-- **Lean always-on router (`SKILL.md`)** — routes code, test, build/CI, and dependency changes to `Fast` or `Full` project-owned checks and refuses to call a zero-test `exit 0` a `PASS`.
-- **On-demand pre-release gate (`references/final-check.md`)** — loaded only on explicit request (`"final check"`, `"ship check"`, `"hardpass"`): freeze scope & deterministic gates → 1 bounded Simplify pass → cold read-only adversarial review (+ blind independent gap-reviewer subagent) → shipped-artifact smoke & receipt.
-- **Deterministic test-integrity checker (`scripts/check_test_integrity.py`)** — zero-dependency Python 3 stdlib CLI that inspects unified git diffs for deleted tests, `.skip`/`.only`/`@pytest.mark.xfail`, weakened or commented-out assertions, and loosened CI thresholds — with no in-diff self-suppression comments by design.
-- **21-test self-verification suite (`scripts/test_check_test_integrity.py`)** — covers JS/TS, Python, Go, Rust, Playwright/Vitest/Jest configs, and real git repo smoke tests.
+- Solo builders and small teams shipping fast who want one repeatable pre-release gate instead of overlapping review packs.
+- Engineers tired of green CI runs that silently skipped tests, weakened assertions, or missed recovery paths.
 
 ## Install
 
@@ -26,7 +45,8 @@ Paste this prompt into Claude Code, Codex, Antigravity, OpenCode, or any agent t
 ```text
 Install the Hard Pass skill from https://github.com/omdecku/hardpass.
 Run `npx skills add omdecku/hardpass -g` (or if Node/npx is unavailable, clone https://github.com/omdecku/hardpass into my global agent skills folder as `hardpass`).
-Then verify the bundled Python diff checker by running `python3 -m unittest discover -s <installed-skill-dir>/scripts -p "test_*.py"` (use `py -3` on Windows) and confirm all tests pass.
+Verify the bundled Python diff checker by running `python3 -B -m unittest discover -s <installed-skill-dir>/scripts -p "test_*.py"` (use `py -3 -B` on Windows) and confirm all 21 tests pass.
+Ask me if I also want to add the 1-line everyday-routing rule for `hardpass` to my global CLAUDE.md / AGENTS.md so Fast/Full checks trigger automatically on routine edits.
 To update later, re-run `npx skills add omdecku/hardpass -g` or `git pull` in the cloned skill folder.
 ```
 
@@ -49,21 +69,28 @@ To update later, re-run `npx skills add omdecku/hardpass -g` or `git pull` in th
 3. Verify the bundled Python diff checker (Python 3.9+, stdlib only, no `pip install`):
 
    ```bash
-   python3 -m unittest discover -s ~/.agents/skills/hardpass/scripts -p "test_*.py"
+   python3 -B -m unittest discover -s ~/.agents/skills/hardpass/scripts -p "test_*.py"
    ```
 
    *(On Windows, replace `python3` with `py -3`.)*
 
 ## Usage
 
-### As an Agent Skill
+### Out of the box (on-demand gate)
 
-- **Routine coding:** stays quiet and routes changes to your repo's own `Fast` or `Full` checks.
-- **Pre-release gate:** ask your agent to run `"final check"`, `"ship check"`, or `"hardpass"` on a completed feature or release candidate. The agent loads `references/final-check.md`, runs deterministic gates + `check_test_integrity.py`, does one bounded simplification pass, runs a cold read-only adversarial review (plus a blind second pass on non-trivial changes), and outputs a `Candidate | PASS | FAIL | NOT RUN | Blockers | Manual checks left` receipt.
+Ask your agent to run `"final check"`, `"ship check"`, or `"hardpass"` on a completed feature or release candidate. The agent loads `references/final-check.md`, runs deterministic gates + `check_test_integrity.py`, does one bounded simplification pass, runs a cold read-only adversarial review (plus a blind second pass on non-trivial changes), and outputs a `Candidate | PASS | FAIL | NOT RUN | Blockers | Manual checks left` receipt.
+
+### Everyday routing (optional)
+
+Skills are loaded on demand by most agents, so routine edits may skip `Fast`/`Full` verification unless your global instructions point to `hardpass`. No client-specific hooks are required — add one line to your global `CLAUDE.md` or `AGENTS.md`:
+
+```markdown
+- For code, test, build/CI, or dependency edits, follow the `hardpass` skill (`Fast` for routine edits, `Full` for risky changes); run `final-check` only on explicit request.
+```
 
 ### Standalone test-integrity CLI
 
-Run `scripts/check_test_integrity.py` directly against any git repo:
+Run `scripts/check_test_integrity.py` directly against any git repo (or wire it into CI / pre-push):
 
 ```bash
 # Committed branch vs main
@@ -84,23 +111,31 @@ Exit codes:
 - `1` — `FLAG` (one or more test-integrity findings to inspect)
 - `2` — `ERROR` (invalid args, missing file, or git command failed — never a silent pass)
 
+<details>
+<summary><b>Example GitHub Actions step (advisory PR check)</b></summary>
+
+```yaml
+- name: Check test integrity
+  run: python3 -B scripts/check_test_integrity.py --base origin/${{ github.base_ref }} --warn-only
+```
+
+</details>
+
 ## Folder structure
 
 ```text
 hardpass/
-├── SKILL.md                             # Lean verification router (always-on entry point)
+├── SKILL.md                             # Lean verification router (entry point)
 ├── references/
 │   └── final-check.md                   # On-demand 4-step feature/release gate
 ├── scripts/
 │   ├── check_test_integrity.py          # Zero-dep Python 3 diff checker (advisory gate)
 │   └── test_check_test_integrity.py     # Unit + git-smoke test suite (21 tests)
+├── .github/workflows/
+│   └── test.yml                         # Runs the 21-test suite on push and PR
 ├── LICENSE                              # MIT license
 └── README.md
 ```
-
-## Contributing
-
-Issues and focused PRs are welcome — especially false-positive/false-negative diff fixtures for `check_test_integrity.py`. Open an issue first before proposing new review stages or always-on rules; keeping the router lean is a core design goal.
 
 ## License
 
