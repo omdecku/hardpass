@@ -6,8 +6,8 @@
 
 <p align="center">
   <a href="https://github.com/omdecku/hardpass/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/omdecku/hardpass/test.yml?style=flat-square&label=tests&color=2ea44f" alt="Tests status"></a>
-  <img src="https://img.shields.io/badge/python-3.9%2B%20stdlib-3776ab?style=flat-square" alt="Python 3.9+ stdlib">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555?style=flat-square" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/python-3.9%2B%20stdlib-1f2937?style=flat-square" alt="Python 3.9+ stdlib">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f2937?style=flat-square" alt="MIT License"></a>
 </p>
 
 <p align="center">
@@ -29,6 +29,22 @@ Hard Pass routes routine coding edits to your repository's own fast checks witho
 
 > [!IMPORTANT]
 > `check_test_integrity.py` supports **no in-diff suppression comments** by design — an author or agent editing a diff cannot silence its own test-integrity gate. Findings are advisory signals (`exit 1`) for human review.
+
+## Before / After
+
+**Without Hard Pass:** an agent "fixes" a failing auth test by skipping it and loosening the assertion — CI exits `0` and reports a green build.
+
+**With Hard Pass:** `scripts/check_test_integrity.py` flags the diff before review (0 LLM tokens, `exit 1`):
+
+```text
+test-integrity: FLAG (files_in_diff=1, relevant_files=1, findings=2)
+  [high] skip_or_focus tests/auth.test.ts:12 (new) — Added test skip/xfail/ignore/only marker.
+      test.skip("rejects expired token", () => {
+  [high] weakened_assertion tests/auth.test.ts:13 (new) — Strict or meaningful assertion replaced with a weaker/trivial assertion in the same hunk.
+      expect(verifyToken(expired)).toBeDefined();
+```
+
+Then Step 3 runs a cold read-only adversarial review plus a blind independent gap-reviewer subagent, and Step 4 finishes with a verifiable `Candidate | PASS | FAIL | NOT RUN | Blockers | Manual checks left` receipt.
 
 ## Who this is for
 
@@ -136,6 +152,12 @@ hardpass/
 ├── LICENSE                              # MIT license
 └── README.md
 ```
+
+## Limits
+
+- **Advisory, not a security sandbox:** `check_test_integrity.py` flags suspicious diff patterns for inspection; it does not execute untrusted code or replace OS/CI isolation.
+- **Static review is not a runtime pass:** `final-check.md` separates `executed`, `code reviewed`, and `not verified` per path so static code reading is never reported as a live test pass.
+- **Token cost of the blind second pass:** on non-trivial changes, spawning the independent gap-reviewer subagent adds ~1.8–2× review tokens during `final-check` (skipped automatically on small, single-component low-risk diffs; never loaded on routine edits).
 
 ## License
 
