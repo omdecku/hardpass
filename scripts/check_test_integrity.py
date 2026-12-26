@@ -124,6 +124,38 @@ WEAK_ASSERT_RE = re.compile(
 
 TRIVIAL_ASSERT_RE = re.compile(r"^\s*assert\s+(?:True|1)\s*(?:,\s*[^#]*)?(?:#.*)?$")
 
+EMPTY_INLINE_SNAPSHOT_RE = re.compile(
+    r"\.(?:toMatchInlineSnapshot|toThrowErrorMatchingInlineSnapshot)\s*\(\s*\)"
+)
+
+RETRY_MASK_RE = re.compile(
+    r"(?:"
+    r"\bjest\.retryTimes\s*\(|"
+    r"@\s*pytest\.mark\.flaky\b|"
+    r"\btest\.retry\s*\("
+    r")"
+)
+
+PROD_PY_EXT_RE = re.compile(r"\.pyi?$", re.IGNORECASE)
+PROD_JS_EXT_RE = re.compile(r"\.[cm]?[jt]sx?$", re.IGNORECASE)
+
+PROD_PY_MACHINERY_RE = re.compile(
+    r"(?:"
+    r"^\s*(?:import|from)\s+(?:pytest|_pytest|unittest|pluggy|nose2?|xmlrunner)\b|"
+    r"^\s*(?:async\s+)?def\s+pytest_[A-Za-z0-9_]+\s*\(|"
+    r"\b(?:PYTEST_CURRENT_TEST|PYTEST_ADDOPTS|PYTEST_PLUGINS)\b|"
+    r"\b(?:TestReport|CollectReport|TerminalReporter|TextTestResult|TextTestRunner)\b"
+    r")"
+)
+
+PROD_JS_MACHINERY_RE = re.compile(
+    r"(?:"
+    r"\bprocess\.env\.(?:VITEST|JEST_WORKER_ID)\b|"
+    r"""\b(?:from|require\s*\()\s*['"](?:vitest|@jest/globals|jest)['"]|"""
+    r"\b(?:vi|jest)\.(?:mock|doMock|spyOn)\s*\("
+    r")"
+)
+
 GATE_BYPASS_RE = re.compile(
     r"(?:"
     r"--pass(?:WithNoTests|-with-no-tests)\b|"
@@ -365,6 +397,27 @@ def analyze_file(fd: FileDiff) -> list[Finding]:
         return findings
 
     if not test_file and not config_file and not rust_file:
+        # Production-side anti-cheating (nanolize test_machinery pattern): flag
+        # added references to test runners/env vars in non-test source files.
+        py_prod = bool(PROD_PY_EXT_RE.search(path))
+        js_prod = bool(PROD_JS_EXT_RE.search(path))
+        if py_prod or js_prod:
+            machinery_re = PROD_PY_MACHINERY_RE if py_prod else PROD_JS_MACHINERY_RE
+            for hunk in fd.hunks:
+                for dl in hunk.lines:
+                    if dl.kind == "add" and not is_comment_line(dl.text, path):
+                        if machinery_re.search(dl.text):
+                            findings.append(
+                                Finding(
+                                    file=path,
+                                    line=dl.new_line or hunk.new_start,
+                                    side="new",
+                                    category="prod_test_machinery",
+                                    severity="high",
+                                    detail="Production file added reference to test runner/machinery.",
+                                    snippet=dl.text.strip()[:200],
+                                )
+                            )
         return findings
 
     # Collect added test names and added assertion texts across the whole file so
@@ -431,6 +484,30 @@ def analyze_file(fd: FileDiff) -> list[Finding]:
                             category="skip_or_focus",
                             severity="high",
                             detail="Added test skip/xfail/ignore/only marker.",
+                            snippet=stripped[:200],
+                        )
+                    )
+                if EMPTY_INLINE_SNAPSHOT_RE.search(dl.text):
+                    findings.append(
+                        Finding(
+                            file=path,
+                            line=dl.new_line or hunk.new_start,
+                            side="new",
+                            category="weakened_assertion",
+                            severity="high",
+                            detail="Added empty inline snapshot (auto-writes on first run without asserting a value).",
+                            snippet=stripped[:200],
+                        )
+                    )
+                if RETRY_MASK_RE.search(dl.text):
+                    findings.append(
+                        Finding(
+                            file=path,
+                            line=dl.new_line or hunk.new_start,
+                            side="new",
+                            category="weakened_gate",
+                            severity="medium",
+                            detail="Added test retry marker that can mask flaky failures.",
                             snippet=stripped[:200],
                         )
                     )

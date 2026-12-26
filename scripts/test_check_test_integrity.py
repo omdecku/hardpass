@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/check_test_integrity.py."""
+"""Unit tests for tools/check_test_integrity.py."""
 import io
 import json
 import os
@@ -150,12 +150,12 @@ index 1111111..2222222 100644
 @@ -2500,6 +2500,6 @@ mod tests {
 -    #[test]
 -    fn atomic_save_refuses_conflict() {
--        assert_eq!(result, Err("app:disk-conflict"));
+-        assert_eq!(result, Err("sandy:disk-conflict"));
 -    }
 +    #[test]
 +    #[ignore]
 +    fn atomic_save_refuses_conflict() {
-+        assert_eq!(result, Err("app:disk-conflict"));
++        assert_eq!(result, Err("sandy:disk-conflict"));
 +    }
 """
         code, out, _ = run_cli(["--stdin", "--json"], diff)
@@ -404,6 +404,73 @@ diff --git a/tests/test_err.py b/tests/test_err.py
         self.assertEqual(code, 1)
         cats = [f["category"] for f in json.loads(out)["findings"]]
         self.assertIn("removed_assertion", cats)
+
+    def test_prod_test_machinery_python_and_js_flagged(self):
+        diff = """diff --git a/src/service.py b/src/service.py
+--- a/src/service.py
++++ b/src/service.py
+@@ -1,2 +1,4 @@
++import os
+ def compute(x):
++    if "PYTEST_CURRENT_TEST" in os.environ:
++        return 42
+     return x * 2
+diff --git a/src/client.ts b/src/client.ts
+--- a/src/client.ts
++++ b/src/client.ts
+@@ -1,2 +1,3 @@
+ export function send() {
++  if (process.env.VITEST) return "ok";
+   return "real";
+ }
+"""
+        code, out, _ = run_cli(["--stdin", "--json"], diff)
+        self.assertEqual(code, 1)
+        findings = json.loads(out)["findings"]
+        self.assertEqual([f["category"] for f in findings], ["prod_test_machinery", "prod_test_machinery"])
+
+    def test_prod_test_machinery_in_comment_not_flagged(self):
+        diff = """diff --git a/src/service.py b/src/service.py
+--- a/src/service.py
++++ b/src/service.py
+@@ -1,2 +1,3 @@
++# Do not check PYTEST_CURRENT_TEST in production
+ def compute(x):
+     return x * 2
+"""
+        code, out, _ = run_cli(["--stdin", "--json"], diff)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["findings"], [])
+
+    def test_empty_inline_snapshot_and_retry_mask_flagged(self):
+        diff = """diff --git a/tests/ui.test.ts b/tests/ui.test.ts
+--- a/tests/ui.test.ts
++++ b/tests/ui.test.ts
+@@ -1,3 +1,5 @@
++jest.retryTimes(3);
+ test("renders", () => {
+-  expect(render()).toEqual("hello");
++  expect(render()).toMatchInlineSnapshot();
+ });
+"""
+        code, out, _ = run_cli(["--stdin", "--json"], diff)
+        self.assertEqual(code, 1)
+        cats = {f["category"] for f in json.loads(out)["findings"]}
+        self.assertIn("weakened_assertion", cats)
+        self.assertIn("weakened_gate", cats)
+
+    def test_filled_inline_snapshot_not_flagged_as_empty(self):
+        diff = """diff --git a/tests/ui.test.ts b/tests/ui.test.ts
+--- a/tests/ui.test.ts
++++ b/tests/ui.test.ts
+@@ -1,2 +1,3 @@
+ test("renders", () => {
++  expect(render()).toMatchInlineSnapshot(`"hello"`);
+ });
+"""
+        code, out, _ = run_cli(["--stdin", "--json"], diff)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["findings"], [])
 
 
 if __name__ == "__main__":

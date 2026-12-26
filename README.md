@@ -22,10 +22,12 @@
 
 Hard Pass routes routine coding edits to your repository's own fast checks without adding always-on bloat, and loads a strict 4-step pre-release gate only when you explicitly ask for it. It pairs an on-demand cold adversarial review (plus a blind independent gap-reviewer pass) with a deterministic Python 3 stdlib script that flags weakened, skipped, or deleted tests directly in your `git diff`.
 
-- **Lean always-on router (`SKILL.md`).** Routes code, test, build/CI, and dependency edits to `Fast` or `Full` project-owned checks and refuses to call a zero-test `exit 0` a `PASS`.
+- **Lean engineering & verification router (`SKILL.md`).** Guides smallest-complete design, flat architecture, blast-radius navigation, and exact trust boundaries on the first pass; routes edits to `Fast` or `Full` project-owned checks and refuses to call a zero-test `exit 0` a `PASS`.
 - **On-demand 4-step release gate (`references/final-check.md`).** Loaded only on explicit request (`"final check"`, `"ship check"`, `"hardpass"`): freeze scope & deterministic gates → 1 bounded Simplify pass → cold read-only adversarial review (+ blind independent gap-reviewer subagent) → shipped-artifact smoke & receipt.
-- **Zero-dependency test-integrity checker (`scripts/check_test_integrity.py`).** Python 3 stdlib CLI that flags deleted tests, `.skip`/`.only`/`@pytest.mark.xfail`, weakened or commented-out assertions, and loosened CI thresholds in unified git diffs.
-- **21-test self-verification suite (`scripts/test_check_test_integrity.py`).** Covers JS/TS, Python, Go, Rust, Playwright/Vitest/Jest configs, and real git repo smoke tests.
+- **Zero-dependency test-integrity checker (`scripts/check_test_integrity.py`).** Python 3 stdlib CLI that flags deleted tests, `.skip`/`.only`/`@pytest.mark.xfail`, empty inline snapshots, retry masks, weakened or commented-out assertions, loosened CI thresholds, and production code referencing test-runner machinery (`pytest`, `PYTEST_CURRENT_TEST`, `process.env.VITEST`, etc.).
+- **Executable knockout checker (`scripts/check_changed_code_is_tested.py`).** Python 3 stdlib CLI for Python and JS/TS that breaks each changed function in an isolated temp copy (with import-time guard and call marker) to distinguish `DETECTED`, `SWALLOWED`, `NOT_REACHED`, and `IMPORT_OR_LOAD_ERROR` without touching your working tree.
+- **Cross-language JUnit test-id diff (`scripts/check_junit_diff.py`).** Compares base vs candidate JUnit XML reports (`pytest --junitxml`, `vitest --reporter=junit`, `cargo nextest`, `gotestsum`) to catch missing, newly skipped, or regressed test IDs deterministically.
+- **33-test self-verification suite (`scripts/test_check_*.py`).** Covers JS/TS, Python, Go, Rust, Playwright/Vitest/Jest configs, real git smoke tests, real Node.js ESM knockout, and XXE-safe JUnit parsing.
 
 > [!IMPORTANT]
 > `check_test_integrity.py` supports **no in-diff suppression comments** by design — an author or agent editing a diff cannot silence its own test-integrity gate. Findings are advisory signals (`exit 1`) for human review.
@@ -61,7 +63,7 @@ Paste this prompt into Claude Code, Codex, Antigravity, OpenCode, or any agent t
 ```text
 Install the Hard Pass skill from https://github.com/omdecku/hardpass.
 Run `npx skills add omdecku/hardpass -g` (or if Node/npx is unavailable, clone https://github.com/omdecku/hardpass into my global agent skills folder as `hardpass`).
-Verify the bundled Python diff checker by running `python3 -B -m unittest discover -s <installed-skill-dir>/scripts -p "test_*.py"` (use `py -3 -B` on Windows) and confirm all 21 tests pass.
+Verify the bundled Python checkers by running `python3 -B -m unittest discover -s <installed-skill-dir>/scripts -p "test_*.py"` (use `py -3 -B` on Windows) and confirm all tests pass.
 Ask me if I also want to add the 1-line everyday-routing rule for `hardpass` to my global CLAUDE.md / AGENTS.md so Fast/Full checks trigger automatically on routine edits.
 To update later, re-run `npx skills add omdecku/hardpass -g` or `git pull` in the cloned skill folder.
 ```
@@ -109,17 +111,18 @@ Skills are loaded on demand by most agents, so routine edits may skip `Fast`/`Fu
 Run `scripts/check_test_integrity.py` directly against any git repo (or wire it into CI / pre-push):
 
 ```bash
-# Committed branch vs main
+# 1. Diff-based test-integrity check (committed branch vs main)
 python3 -B scripts/check_test_integrity.py --base main
 
-# Staged changes
+# Staged changes or unstaged working-tree edits
 python3 -B scripts/check_test_integrity.py --staged
+python3 -B scripts/check_test_integrity.py --json
 
-# Unstaged working-tree edits (default)
-python3 -B scripts/check_test_integrity.py
+# 2. Executable knockout check on changed Python or JS/TS functions (temp copy only)
+python3 -B scripts/check_changed_code_is_tested.py --base main --cmd "pytest -q"
 
-# Machine-readable JSON output
-python3 -B scripts/check_test_integrity.py --base main --json
+# 3. Cross-language JUnit XML test-id regression diff
+python3 -B scripts/check_junit_diff.py --base base.xml --candidate candidate.xml
 ```
 
 Exit codes:
@@ -141,15 +144,19 @@ Exit codes:
 
 ```text
 hardpass/
-├── SKILL.md                             # Lean verification router (entry point)
+├── SKILL.md                                  # Lean engineering & verification router (entry point)
 ├── references/
-│   └── final-check.md                   # On-demand 4-step feature/release gate
+│   └── final-check.md                        # On-demand 4-step feature/release gate
 ├── scripts/
-│   ├── check_test_integrity.py          # Zero-dep Python 3 diff checker (advisory gate)
-│   └── test_check_test_integrity.py     # Unit + git-smoke test suite (21 tests)
+│   ├── check_test_integrity.py               # Zero-dep diff checker (tests, CI gates, prod test-machinery)
+│   ├── test_check_test_integrity.py          # Unit + git-smoke tests (25 tests)
+│   ├── check_changed_code_is_tested.py       # Python + JS/TS knockout checker (temp copy only)
+│   ├── test_check_changed_code_is_tested.py  # Knockout unit tests incl. Node ESM (5 tests)
+│   ├── check_junit_diff.py                   # Cross-language JUnit XML test-id diff (XXE-safe)
+│   └── test_check_junit_diff.py              # JUnit diff unit tests (3 tests)
 ├── .github/workflows/
-│   └── test.yml                         # Runs the 21-test suite on push and PR
-├── LICENSE                              # MIT license
+│   └── test.yml                              # Runs the 33-test suite on push and PR
+├── LICENSE                                   # MIT license
 └── README.md
 ```
 
