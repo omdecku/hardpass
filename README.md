@@ -20,14 +20,14 @@
 
 ---
 
-Hard Pass routes routine coding edits to your repository's own fast checks without adding always-on bloat, and loads a strict 4-step pre-release gate only when you explicitly ask for it. It pairs an on-demand cold adversarial review (plus a blind independent gap-reviewer pass) with a deterministic Python 3 stdlib script that flags weakened, skipped, or deleted tests directly in your `git diff`.
+Hard Pass routes routine coding edits to your repository's own fast checks without adding always-on bloat, and loads a strict 5-step pre-release gate only when you explicitly ask for it. It pairs an on-demand cold adversarial review (plus a blind independent gap-reviewer pass) with a deterministic Python 3 stdlib script that flags weakened, skipped, or deleted tests directly in your `git diff`.
 
 - **Lean engineering & verification router (`SKILL.md`).** Guides smallest-complete design, flat architecture, blast-radius navigation, and exact trust boundaries on the first pass; routes edits to `Fast` or `Full` project-owned checks and refuses to call a zero-test `exit 0` a `PASS`.
-- **On-demand 4-step release gate (`references/final-check.md`).** Loaded only on explicit request (`"final check"`, `"ship check"`, `"hardpass"`): freeze scope & deterministic gates → 1 bounded Simplify pass → cold read-only adversarial review (+ blind independent gap-reviewer subagent) → shipped-artifact smoke & receipt.
+- **On-demand 5-step release gate (`references/final-check.md`).** Freeze the candidate, then review it in order. Developer traces real usage, Adversarial challenges assumptions, Simplify proposes reductions, Security checks trust boundaries, and Final Check verifies release readiness.
 - **Zero-dependency test-integrity checker (`scripts/check_test_integrity.py`).** Python 3 stdlib CLI that flags deleted tests, `.skip`/`.only`/`@pytest.mark.xfail`, empty inline snapshots, retry masks, weakened or commented-out assertions, loosened CI thresholds, and production code referencing test-runner machinery (`pytest`, `PYTEST_CURRENT_TEST`, `process.env.VITEST`, etc.).
-- **Executable knockout checker (`scripts/check_changed_code_is_tested.py`).** Python 3 stdlib CLI for Python and JS/TS that breaks each changed function in an isolated temp copy (with import-time guard and call marker) to distinguish `DETECTED`, `SWALLOWED`, `NOT_REACHED`, and `IMPORT_OR_LOAD_ERROR` without touching your working tree.
-- **Cross-language JUnit test-id diff (`scripts/check_junit_diff.py`).** Compares base vs candidate JUnit XML reports (`pytest --junitxml`, `vitest --reporter=junit`, `cargo nextest`, `gotestsum`) to catch missing, newly skipped, or regressed test IDs deterministically.
-- **33-test self-verification suite (`scripts/test_check_*.py`).** Covers JS/TS, Python, Go, Rust, Playwright/Vitest/Jest configs, real git smoke tests, real Node.js ESM knockout, and XXE-safe JUnit parsing.
+- **Executable knockout checker (`scripts/check_changed_code_is_tested.py`).** Python 3 stdlib CLI for Python and JS/TS that breaks each changed function in an isolated temp copy (with import-time guard and call marker) to distinguish `DETECTED`, `SWALLOWED`, `NOT_REACHED`, and `IMPORT_OR_LOAD_ERROR` without touching your working tree. Use a positive function limit and a matching worktree for `--staged`.
+- **Cross-language JUnit test-id diff (`scripts/check_junit_diff.py`).** Compares base vs candidate JUnit XML reports (`pytest --junitxml`, `vitest --reporter=junit`, `cargo nextest`, `gotestsum`) to flag lost passes and current failures or errors, including new tests. Use UTF-8 reports with unqualified XML tags and stable, unique class/name pairs across suites.
+- **37-test self-verification suite (`scripts/test_check_*.py`).** Covers JS/TS, Python, Go, Rust, Playwright/Vitest/Jest configs, real git smoke tests, real Node.js ESM knockout, and XXE-safe JUnit parsing.
 
 > [!IMPORTANT]
 > `check_test_integrity.py` supports **no in-diff suppression comments** by design — an author or agent editing a diff cannot silence its own test-integrity gate. Findings are advisory signals (`exit 1`) for human review.
@@ -46,7 +46,7 @@ test-integrity: FLAG (files_in_diff=1, relevant_files=1, findings=2)
       expect(verifyToken(expired)).toBeDefined();
 ```
 
-Then Step 3 runs a cold read-only adversarial review plus a blind independent gap-reviewer subagent, and Step 4 finishes with a verifiable `Candidate | PASS | FAIL | NOT RUN | Blockers | Manual checks left` receipt.
+Step 5 brings the evidence together, adds a blind independent review for non-trivial changes, and ends with a `Candidate | PASS | FAIL | NOT RUN | Blockers | Manual checks left` receipt.
 
 ## Who this is for
 
@@ -96,7 +96,7 @@ To update later, re-run `npx skills add omdecku/hardpass -g` or `git pull` in th
 
 ### Out of the box (on-demand gate)
 
-Ask your agent to run `"final check"`, `"ship check"`, or `"hardpass"` on a completed feature or release candidate. The agent loads `references/final-check.md`, runs deterministic gates + `check_test_integrity.py`, does one bounded simplification pass, runs a cold read-only adversarial review (plus a blind second pass on non-trivial changes), and outputs a `Candidate | PASS | FAIL | NOT RUN | Blockers | Manual checks left` receipt.
+Ask your agent to run `"final check"`, `"ship check"`, or `"hardpass"` on a completed feature or release candidate. The agent loads `references/final-check.md`, follows the five steps on one frozen candidate and reports findings once. After an approved fix, repeat affected checks and review steps.
 
 ### Everyday routing (optional)
 
@@ -111,10 +111,10 @@ Skills are loaded on demand by most agents, so routine edits may skip `Fast`/`Fu
 Run `scripts/check_test_integrity.py` directly against any git repo (or wire it into CI / pre-push):
 
 ```bash
-# 1. Diff-based test-integrity check (committed branch vs main)
+# 1. Diff-based test-integrity check (working tree vs main, including relevant untracked files)
 python3 -B scripts/check_test_integrity.py --base main
 
-# Staged changes or unstaged working-tree edits
+# Staged changes or unstaged edits including relevant untracked files
 python3 -B scripts/check_test_integrity.py --staged
 python3 -B scripts/check_test_integrity.py --json
 
@@ -146,16 +146,16 @@ Exit codes:
 hardpass/
 ├── SKILL.md                                  # Lean engineering & verification router (entry point)
 ├── references/
-│   └── final-check.md                        # On-demand 4-step feature/release gate
+│   └── final-check.md                        # On-demand 5-step feature/release gate
 ├── scripts/
 │   ├── check_test_integrity.py               # Zero-dep diff checker (tests, CI gates, prod test-machinery)
-│   ├── test_check_test_integrity.py          # Unit + git-smoke tests (25 tests)
+│   ├── test_check_test_integrity.py          # Unit + git-smoke tests (26 tests)
 │   ├── check_changed_code_is_tested.py       # Python + JS/TS knockout checker (temp copy only)
-│   ├── test_check_changed_code_is_tested.py  # Knockout unit tests incl. Node ESM (5 tests)
+│   ├── test_check_changed_code_is_tested.py  # Knockout unit tests incl. Node ESM (7 tests)
 │   ├── check_junit_diff.py                   # Cross-language JUnit XML test-id diff (XXE-safe)
-│   └── test_check_junit_diff.py              # JUnit diff unit tests (3 tests)
+│   └── test_check_junit_diff.py              # JUnit diff unit tests (4 tests)
 ├── .github/workflows/
-│   └── test.yml                              # Runs the 33-test suite on push and PR
+│   └── test.yml                              # Runs the 37-test suite on push and PR
 ├── LICENSE                                   # MIT license
 └── README.md
 ```

@@ -597,8 +597,8 @@ def analyze_file(fd: FileDiff) -> list[Finding]:
         if check_assertions:
             non_moved_del_asserts = [dl for dl in del_asserts if dl.text.strip() not in file_added_assert_texts]
             non_moved_del_strict = [dl for dl in del_strict if dl.text.strip() not in file_added_assert_texts]
-            if (len(non_moved_del_strict) > len(add_strict) and add_weak) or (non_moved_del_asserts and add_trivial):
-                first_weak = (add_weak or add_trivial)[0]
+            if (len(non_moved_del_strict) > len(add_strict) and add_weak) or ((fd.added or non_moved_del_asserts) and add_trivial):
+                first_weak = (add_trivial or add_weak)[0]
                 findings.append(
                     Finding(
                         file=path,
@@ -606,7 +606,8 @@ def analyze_file(fd: FileDiff) -> list[Finding]:
                         side="new",
                         category="weakened_assertion",
                         severity="high",
-                        detail="Strict or meaningful assertion replaced with a weaker/trivial assertion in the same hunk.",
+                        detail=("New test file contains an always-true assertion." if fd.added else
+                                "Strict or meaningful assertion replaced with a weaker/trivial assertion in the same hunk."),
                         snippet=first_weak.text.strip()[:200],
                     )
                 )
@@ -641,7 +642,8 @@ def load_git_diff(repo: str, base: str | None, staged: bool) -> str:
     if not os.path.isdir(abs_repo):
         raise RuntimeError(f"Repository directory does not exist: {abs_repo}")
     git_safe = abs_repo.replace("\\", "/")
-    cmd = ["git", "-c", f"safe.directory={git_safe}", "-C", abs_repo, "diff", "--unified=3", "--no-color", "--no-ext-diff"]
+    git = ["git", "-c", f"safe.directory={git_safe}", "-C", abs_repo]
+    cmd = git + ["diff", "--unified=3", "--no-color", "--no-ext-diff"]
     if staged:
         cmd.append("--cached")
     if base:
@@ -650,7 +652,24 @@ def load_git_diff(repo: str, base: str | None, staged: bool) -> str:
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
         raise RuntimeError(f"git diff failed ({proc.returncode}): {err}")
-    return proc.stdout
+    if staged:
+        return proc.stdout
+
+    # git diff omits untracked files. Compare relevant ones without touching the index.
+    paths = subprocess.run(git + ["ls-files", "--others", "--exclude-standard", "-z", "--", "."],
+                           capture_output=True, check=True).stdout
+    parts = [proc.stdout]
+    for path in paths.decode("utf-8").split("\0"):
+        if not path or not (is_test_file(path) or is_config_file(path) or is_rust_file(path)
+                            or PROD_PY_EXT_RE.search(path) or PROD_JS_EXT_RE.search(path)):
+            continue
+        extra = subprocess.run(git + ["diff", "--no-index", "--no-color", "--no-ext-diff",
+                                      "--no-textconv", "--", "/dev/null", path],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if extra.returncode not in (0, 1) or (extra.returncode == 1 and not extra.stdout):
+            raise RuntimeError(f"Cannot diff untracked file: {path}")
+        parts.append(extra.stdout)
+    return "".join(parts)
 
 
 def format_text_report(status: str, files_scanned: int, relevant_files: int, findings: list[Finding]) -> str:

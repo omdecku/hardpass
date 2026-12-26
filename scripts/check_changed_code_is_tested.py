@@ -554,8 +554,14 @@ def run_test_cmd(argv: list[str], cwd: Path, timeout: int, env_extra: dict[str, 
 def load_git_diff(repo: Path, base: str | None, staged: bool) -> str:
     abs_repo = str(repo.resolve())
     git_safe = abs_repo.replace("\\", "/")
-    cmd = ["git", "-c", f"safe.directory={git_safe}", "-C", abs_repo, "diff", "--unified=0", "--no-color", "--no-ext-diff"]
+    git = ["git", "-c", f"safe.directory={git_safe}", "-C", abs_repo]
+    cmd = git + ["diff", "--unified=0", "--no-color", "--no-ext-diff"]
     if staged:
+        # Trials copy the worktree, so refuse to certify a different index.
+        for query in (["diff-files", "--name-only", "-z", "--", "."],
+                      ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]):
+            if subprocess.run(git + query, capture_output=True, check=True).stdout:
+                raise RuntimeError("--staged requires a matching worktree (unstaged or untracked files found).")
         cmd.append("--cached")
     if base:
         cmd.append(base)
@@ -665,6 +671,10 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     repo = Path(args.repo).resolve()
     try:
+        if args.max_functions < 1:
+            raise RuntimeError("--max-functions must be positive.")
+        if args.staged and (args.files or args.diff_file):
+            raise RuntimeError("--staged cannot be combined with --files or --diff-file.")
         if not repo.is_dir():
             raise RuntimeError(f"Repository directory does not exist: {repo}")
         cmd_argv = split_command(args.cmd)

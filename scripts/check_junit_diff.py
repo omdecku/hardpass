@@ -7,8 +7,8 @@ Catches deleted tests, shrunk parametrize matrices, newly skipped tests, and emp
 deterministically across languages without diff heuristics.
 
 Exit codes:
-  0  PASS (every test that passed on base still passes on candidate, or --warn-only)
-  1  FLAG (one or more base-passing tests are missing, skipped, or failed/errored on candidate)
+  0  PASS (all base passes retained and no candidate failures/errors, or --warn-only)
+  1  FLAG (lost base passes or candidate failures/errors)
   2  ERROR (bad args, missing/invalid/unsafe XML, or 0 passing tests in base report)
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ SEVERITY_ORDER = {"error": 3, "failed": 2, "skipped": 1, "passed": 0}
 @dataclass
 class Regression:
     test_id: str
-    category: str  # missing, regressed_to_skipped, regressed_to_failed
+    category: str  # missing, regressed_to_skipped, regressed_to_failed, candidate_failure
     base_status: str
     candidate_status: str
     detail: str
@@ -114,6 +114,13 @@ def compare_reports(base_cases: dict[str, str], cand_cases: dict[str, str]) -> t
                     detail=f"Passed on base but ended as {c_status} on candidate.",
                 )
             )
+
+    for tid, status in sorted(cand_cases.items()):
+        if tid not in base_passed and status in ("failed", "error"):
+            regressions.append(Regression(
+                tid, "candidate_failure", base_cases.get(tid, "missing"), status,
+                f"Candidate ended as {status} outside the passing baseline.",
+            ))
 
     summary = {
         "base_total": len(base_cases),

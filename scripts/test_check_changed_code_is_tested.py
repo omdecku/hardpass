@@ -193,6 +193,34 @@ test("safeCall swallows error", () => {
             self.assertEqual(by_name["unused"], "NOT_REACHED")
             self.assertEqual(by_name["initTable"], "NOT_REACHED")
 
+    def test_nonpositive_limit_never_passes(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_sample_repo(Path(td))
+            for limit in ("0", "-1"):
+                code, out, _ = run_cli(["--repo", str(repo), "--files", "app.py", "--cmd",
+                                        f'"{sys.executable}" -V', "--max-functions", limit, "--json"])
+                self.assertEqual(code, 2)
+                self.assertEqual(json.loads(out)["status"], "ERROR")
+
+    def test_staged_rejects_mixed_tree(self):
+        import subprocess
+
+        if not shutil.which("git"):
+            self.skipTest("git required")
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            source = repo / "app.py"
+            source.write_text("def f(): return 1")
+            subprocess.run(["git", "add", "app.py"], cwd=repo, check=True)
+            args = ["--repo", td, "--staged", "--cmd", f'"{sys.executable}" -V', "--json"]
+            self.assertEqual(run_cli(args)[0], 1)
+            source.write_text("x = 0")
+            self.assertEqual(run_cli(args)[0], 2)
+            source.write_text("def f(): return 1")
+            (repo / "test_new.py").write_text("assert True")
+            self.assertEqual(run_cli(args)[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

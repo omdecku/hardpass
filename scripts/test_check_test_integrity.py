@@ -472,6 +472,22 @@ diff --git a/src/client.ts b/src/client.ts
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["findings"], [])
 
+    def test_untracked_test_in_worktree_only(self):
+        import shutil
+        import subprocess
+
+        if not shutil.which("git"):
+            self.skipTest("git required")
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(["git", "init", "-q"], cwd=td, check=True)
+            with open(os.path.join(td, "test_new file.py"), "w", encoding="utf-8") as fh:
+                fh.write("def test_new():\n    assert True\n")
+            args = ["--repo", td, "--json"]
+            self.assertEqual(run_cli(args + ["--staged"])[0], 0)
+            code, out, _ = run_cli(args)
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(out)["findings"][0]["category"], "weakened_assertion")
+
 
 if __name__ == "__main__":
     unittest.main()

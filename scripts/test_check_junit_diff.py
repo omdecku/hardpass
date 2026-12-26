@@ -79,5 +79,18 @@ class CheckJunitDiffTests(unittest.TestCase):
             self.assertEqual(json.loads(out2)["status"], "ERROR")
 
 
+    def test_candidate_failure_or_error_outside_passing_baseline(self):
+        with tempfile.TemporaryDirectory() as td:
+            b, c = Path(td) / "base.xml", Path(td) / "cand.xml"
+            ok = '<testcase name="old"/>'
+            b.write_text(f'<testsuite>{ok}<testcase name="retry"><skipped/></testcase></testsuite>')
+            for name, tag in (("new", "failure"), ("retry", "error")):
+                with self.subTest(tag=tag):
+                    c.write_text(f'<testsuite>{ok}<testcase name="{name}"><{tag}/></testcase></testsuite>')
+                    code, out, _ = run_cli(["--base", str(b), "--candidate", str(c), "--json"])
+                    self.assertEqual(code, 1)
+                    self.assertEqual(json.loads(out)["regressions"][0]["category"], "candidate_failure")
+
+
 if __name__ == "__main__":
     unittest.main()
